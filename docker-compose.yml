@@ -1,0 +1,81 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16
+    restart: always
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_DB=${POSTGRES_DB}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  vision-scheduler:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.vision
+    restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      - POSTGRES_ADDR=postgres
+    volumes:
+      - ./parking_services:/app/parking_services
+      - ./yolov12x.pt:/app/yolov12x.pt
+    command: python /app/bin/run_vision_scheduler.py
+
+  editor-web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "80:80"
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      - DJANGO_SETTINGS_MODULE=parking_services.settings_editor
+    volumes:
+      - ./parking_services:/app/parking_services
+      - ./templates:/app/templates
+    command: python /app/manage.py runserver 0.0.0.0:80
+
+  api-web:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.api
+    restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${API_PORT:-8080}:80"
+    env_file:
+      - .env
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      - DJANGO_SETTINGS_MODULE=parking_services.settings_api
+    volumes:
+      - ./parking_services:/app/parking_services
+      - ./templates:/app/templates
+    command: python /app/manage.py runserver 0.0.0.0:80
+
+volumes:
+  pgdata:
+

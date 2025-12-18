@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Graphical Sections Editor</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: #1a1a1a;
+            color: #fff;
+            height: 100vh;
+            overflow: hidden;
+        }
+        
+        .container {
+            display: flex;
+            height: 100vh;
+            gap: 20px;
+            padding: 20px;
+        }
+        
+        .main-area {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        
+        .toolbar {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+            padding: 15px;
+            background: #2a2a2a;
+            border-radius: 8px;
+        }
+        
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            transition: all 0.3s;
+        }
+        
+        .btn-primary {
+            background: #667eea;
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            background: #5568d3;
+        }
+        
+        .btn-success {
+            background: #43e97b;
+            color: white;
+        }
+        
+        .btn-success:hover {
+            background: #2dd465;
+        }
+        
+        .btn-danger {
+            background: #dc3545;
+            color: white;
+        }
+        
+        .btn-danger:hover {
+            background: #c82333;
+        }
+        
+        .btn-secondary {
+            background: #6c757d;
+            color: white;
+        }
+        
+        .btn-secondary:hover {
+            background: #5a6268;
+        }
+        
+        .canvas-container {
+            flex: 1;
+            position: relative;
+            background: #000;
+            border-radius: 8px;
+            overflow: hidden;
+            border: 2px solid #3a3a3a;
+        }
+        
+        #videoCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            cursor: crosshair;
+        }
+        
+        .sidebar {
+            width: 350px;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            overflow-y: auto;
+        }
+        
+        .panel {
+            background: #2a2a2a;
+            border-radius: 8px;
+            padding: 20px;
+        }
+        
+        .panel h3 {
+            margin-bottom: 15px;
+            color: #fff;
+            font-size: 18px;
+        }
+        
+        .section-item {
+            background: #3a3a3a;
+            border: 2px solid #4a4a4a;
+            border-radius: 6px;
+            padding: 15px;
+            margin-bottom: 10px;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        
+        .section-item:hover {
+            border-color: #667eea;
+        }
+        
+        .section-item.active {
+            border-color: #667eea;
+            background: #3a3a5a;
+        }
+        
+        .section-item h4 {
+            margin: 0 0 8px 0;
+            color: #fff;
+        }
+        
+        .section-item .info {
+            font-size: 12px;
+            color: #aaa;
+            margin-bottom: 10px;
+        }
+        
+        .form-group {
+            margin-bottom: 15px;
+        }
+        
+        .form-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-size: 14px;
+            color: #ccc;
+        }
+        
+        .form-group input {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #4a4a4a;
+            border-radius: 4px;
+            background: #3a3a3a;
+            color: #fff;
+            font-size: 14px;
+        }
+        
+        .form-group input:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+        
+        .form-group input[readonly] {
+            background: #2a2a2a;
+            cursor: not-allowed;
+        }
+        
+        .section-controls {
+            display: flex;
+            gap: 5px;
+            flex-wrap: wrap;
+        }
+        
+        .btn-small {
+            padding: 6px 12px;
+            font-size: 12px;
+        }
+        
+        .status-bar {
+            padding: 10px 15px;
+            background: #2a2a2a;
+            border-radius: 6px;
+            font-size: 12px;
+            color: #aaa;
+        }
+        
+        .status-bar.success {
+            color: #43e97b;
+        }
+        
+        .status-bar.error {
+            color: #dc3545;
+        }
+        
+        .color-indicator {
+            display: inline-block;
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-right: 8px;
+            vertical-align: middle;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="main-area">
+            <div class="toolbar">
+                <button id="refreshVideo" class="btn btn-primary">Refresh Video</button>
+                <button id="newSection" class="btn btn-secondary">New Section</button>
+                <div style="flex: 1;"></div>
+                <button id="saveConfig" class="btn btn-success">Save to sections.conf</button>
+                <div class="status-bar" id="statusBar">Ready</div>
+            </div>
+            
+            <div class="canvas-container">
+                <canvas id="videoCanvas"></canvas>
+            </div>
+        </div>
+        
+        <div class="sidebar">
+            <div class="panel">
+                <h3>Parking Sections</h3>
+                <div id="sectionsList"></div>
+            </div>
+            
+            <div class="panel" id="sectionForm" style="display: none;">
+                <h3 id="formTitle">Edit Section</h3>
+                <div class="form-group">
+                    <label>Name (ID):</label>
+                    <input type="text" id="sectionName" readonly>
+                </div>
+                <div class="form-group">
+                    <label>Verbose Name:</label>
+                    <input type="text" id="sectionVerboseName">
+                </div>
+                <div class="form-group">
+                    <label>Capacity:</label>
+                    <input type="number" id="sectionCapacity" min="0">
+                </div>
+                <div class="section-controls">
+                    <button id="saveSection" class="btn btn-primary btn-small">Save</button>
+                    <button id="cancelEdit" class="btn btn-secondary btn-small">Cancel</button>
+                    <button id="deleteSection" class="btn btn-danger btn-small">Delete</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const cameraConf = {{ camera_conf|safe }};
+        const sectionsData = {{ sections_data|safe }};
+        
+        let canvas, ctx;
+        let currentImage = null;
+        let selectedSection = null;
+        let sections = {};
+        let draggedPoint = null;
+        let imageScale = 1;
+        let imageOffsetX = 0;
+        let imageOffsetY = 0;
+        
+        const colors = ['#667eea', '#f093fb', '#4facfe', '#43e97b', '#fa709a', '#fee140', '#30cfd0', '#ff6b6b'];
+        let colorIndex = 0;
+        
+        // Initialize
+        document.addEventListener('DOMContentLoaded', function() {
+            canvas = document.getElementById('videoCanvas');
+            ctx = canvas.getContext('2d');
+            
+            // Load sections
+            sectionsData.forEach(section => {
+                sections[section.name] = {
+                    name: section.name,
+                    verbose_name: section.verbose_name || '',
+                    capacity: section.capacity || 0,
+                    polygon: section.polygon || [],
+                    color: colors[colorIndex % colors.length]
+                };
+                colorIndex++;
+            });
+            
+            // Event listeners
+            document.getElementById('refreshVideo').addEventListener('click', loadVideoFrame);
+            document.getElementById('saveConfig').addEventListener('click', saveConfiguration);
+            document.getElementById('newSection').addEventListener('click', createNewSection);
+            document.getElementById('saveSection').addEventListener('click', saveSection);
+            document.getElementById('cancelEdit').addEventListener('click', cancelEdit);
+            document.getElementById('deleteSection').addEventListener('click', deleteSection);
+            
+            canvas.addEventListener('mousedown', handleMouseDown);
+            canvas.addEventListener('mousemove', handleMouseMove);
+            canvas.addEventListener('mouseup', handleMouseUp);
+            canvas.addEventListener('dblclick', handleDoubleClick);
+            window.addEventListener('resize', resizeCanvas);
+            
+            // Load initial video frame
+            loadVideoFrame();
+            renderSectionsList();
+        });
+        
+        function loadVideoFrame() {
+            updateStatus('Loading video frame...');
+            fetch('/api/video-frame/')
+                .then(response => response.json())
+                .then(data => {
+                    if (data.error) {
+                        updateStatus('Error: ' + data.error, 'error');
+                        return;
+                    }
+                    
+                    const img = new Image();
+                    img.onload = function() {
+                        currentImage = img;
+                        resizeCanvas();
+                        draw();
+                        updateStatus('Video frame loaded', 'success');
+                    };
+                    img.src = data.image;
+                })
+                .catch(error => {
+                    updateStatus('Error loading video: ' + error, 'error');
+                });
+        }
+        
+        function resizeCanvas() {
+            if (!currentImage) return;
+            
+            const container = canvas.parentElement;
+            const maxWidth = container.clientWidth;
+            const maxHeight = container.clientHeight;
+            
+            let width = currentImage.width;
+            let height = currentImage.height;
+            
+            const scale = Math.min(maxWidth / width, maxHeight / height, 1);
+            width *= scale;
+            height *= scale;
+            
+            canvas.width = width;
+            canvas.height = height;
+            
+            imageScale = scale;
+            imageOffsetX = (canvas.width - width) / 2;
+            imageOffsetY = (canvas.height - height) / 2;
+            
+            if (currentImage) {
+                draw();
+            }
+        }
+        
+        function draw() {
+            if (!currentImage) return;
+            
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Draw image
+            ctx.drawImage(currentImage, imageOffsetX, imageOffsetY, 
+                         currentImage.width * imageScale, currentImage.height * imageScale);
+            
+            // Draw polygons
+            Object.values(sections).forEach(section => {
+                if (section.polygon.length < 3) return;
+                
+                ctx.strokeStyle = section.color;
+                ctx.fillStyle = section.color + '40';
+                ctx.lineWidth = 2;
+                
+                ctx.beginPath();
+                section.polygon.forEach((point, index) => {
+                    const x = imageOffsetX + point[0] * imageScale;
+                    const y = imageOffsetY + point[1] * imageScale;
+                    
+                    if (index === 0) {
+                        ctx.moveTo(x, y);
+                    } else {
+                        ctx.lineTo(x, y);
+                    }
+                });
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+                
+                // Draw points
+                section.polygon.forEach((point, index) => {
+                    const x = imageOffsetX + point[0] * imageScale;
+                    const y = imageOffsetY + point[1] * imageScale;
+                    
+                    ctx.fillStyle = (section === selectedSection) ? '#ff0000' : section.color;
+                    ctx.beginPath();
+                    ctx.arc(x, y, 6, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.strokeStyle = 'white';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+                });
+            });
+        }
+        
+        function getCanvasPoint(event) {
+            const rect = canvas.getBoundingClientRect();
+            const x = event.clientX - rect.left;
+            const y = event.clientY - rect.top;
+            
+            const imgX = (x - imageOffsetX) / imageScale;
+            const imgY = (y - imageOffsetY) / imageScale;
+            
+            return { canvasX: x, canvasY: y, imgX: imgX, imgY: imgY };
+        }
+        
+        function findPointAt(x, y, threshold = 10) {
+            if (!selectedSection || !selectedSection.polygon) return null;
+            
+            for (let i = 0; i < selectedSection.polygon.length; i++) {
+                const point = selectedSection.polygon[i];
+                const px = imageOffsetX + point[0] * imageScale;
+                const py = imageOffsetY + point[1] * imageScale;
+                
+                const dist = Math.sqrt((x - px) ** 2 + (y - py) ** 2);
+                if (dist < threshold) {
+                    return i;
+                }
+            }
+            return null;
+        }
+        
+        function handleMouseDown(event) {
+            const point = getCanvasPoint(event);
+            
+            if (selectedSection) {
+                const pointIndex = findPointAt(point.canvasX, point.canvasY);
+                if (pointIndex !== null) {
+                    draggedPoint = { section: selectedSection, index: pointIndex };
+                    canvas.style.cursor = 'move';
+                    return;
+                }
+            }
+            
+            const clickedSection = findSectionAt(point.canvasX, point.canvasY);
+            if (clickedSection) {
+                selectSection(clickedSection);
+            }
+        }
+        
+        function handleMouseMove(event) {
+            const point = getCanvasPoint(event);
+            
+            if (draggedPoint) {
+                draggedPoint.section.polygon[draggedPoint.index] = [
+                    Math.round(point.imgX),
+                    Math.round(point.imgY)
+                ];
+                draw();
+                return;
+            }
+            
+            if (selectedSection) {
+                const pointIndex = findPointAt(point.canvasX, point.canvasY);
+                canvas.style.cursor = pointIndex !== null ? 'move' : 'crosshair';
+            }
+        }
+        
+        function handleMouseUp(event) {
+            if (draggedPoint) {
+                draggedPoint = null;
+                canvas.style.cursor = 'crosshair';
+            }
+        }
+        
+        function handleDoubleClick(event) {
+            if (!selectedSection) return;
+            
+            const point = getCanvasPoint(event);
+            
+            // Check if double-clicking on a point (delete it)
+            const pointIndex = findPointAt(point.canvasX, point.canvasY);
+            if (pointIndex !== null && selectedSection.polygon.length > 3) {
+                selectedSection.polygon.splice(pointIndex, 1);
+                draw();
+                return;
+            }
+            
+            // Add new point
+            selectedSection.polygon.push([
+                Math.round(point.imgX),
+                Math.round(point.imgY)
+            ]);
+            draw();
+        }
+        
+        function findSectionAt(x, y) {
+            for (const section of Object.values(sections)) {
+                if (section.polygon.length < 3) continue;
+                
+                let inside = false;
+                for (let i = 0, j = section.polygon.length - 1; i < section.polygon.length; j = i++) {
+                    const xi = imageOffsetX + section.polygon[i][0] * imageScale;
+                    const yi = imageOffsetY + section.polygon[i][1] * imageScale;
+                    const xj = imageOffsetX + section.polygon[j][0] * imageScale;
+                    const yj = imageOffsetY + section.polygon[j][1] * imageScale;
+                    
+                    const intersect = ((yi > y) !== (yj > y)) && 
+                        (x < (xj - xi) * (y - yi) / (yj - yi) + xi);
+                    if (intersect) inside = !inside;
+                }
+                
+                if (inside) return section;
+            }
+            return null;
+        }
+        
+        function selectSection(section) {
+            selectedSection = section;
+            renderSectionsList();
+            showSectionForm(section);
+            draw();
+        }
+        
+        function renderSectionsList() {
+            const list = document.getElementById('sectionsList');
+            list.innerHTML = '';
+            
+            Object.values(sections).forEach(section => {
+                const div = document.createElement('div');
+                div.className = 'section-item' + (section === selectedSection ? ' active' : '');
+                div.innerHTML = `
+                    <h4><span class="color-indicator" style="background: ${section.color}"></span>${section.verbose_name || section.name}</h4>
+                    <div class="info">
+                        ID: ${section.name}<br>
+                        Capacity: ${section.capacity}<br>
+                        Points: ${section.polygon.length}
+                    </div>
+                `;
+                div.addEventListener('click', () => selectSection(section));
+                list.appendChild(div);
+            });
+        }
+        
+        function showSectionForm(section) {
+            document.getElementById('sectionForm').style.display = 'block';
+            document.getElementById('sectionName').value = section.name;
+            document.getElementById('sectionVerboseName').value = section.verbose_name || '';
+            document.getElementById('sectionCapacity').value = section.capacity || 0;
+            document.getElementById('formTitle').textContent = 'Edit: ' + section.name;
+        }
+        
+        function createNewSection() {
+            const name = prompt('Enter section name (ID):');
+            if (!name || name.trim() === '') return;
+            
+            if (sections[name.trim()]) {
+                alert('Section with this name already exists');
+                return;
+            }
+            
+            const newSection = {
+                name: name.trim(),
+                verbose_name: '',
+                capacity: 0,
+                polygon: [],
+                color: colors[colorIndex % colors.length]
+            };
+            
+            colorIndex++;
+            sections[name.trim()] = newSection;
+            selectSection(newSection);
+            renderSectionsList();
+        }
+        
+        function saveSection() {
+            if (!selectedSection) return;
+            
+            selectedSection.verbose_name = document.getElementById('sectionVerboseName').value;
+            selectedSection.capacity = parseInt(document.getElementById('sectionCapacity').value) || 0;
+            
+            renderSectionsList();
+            updateStatus('Section updated', 'success');
+        }
+        
+        function cancelEdit() {
+            document.getElementById('sectionForm').style.display = 'none';
+            selectedSection = null;
+            renderSectionsList();
+            draw();
+        }
+        
+        function deleteSection() {
+            if (!selectedSection) return;
+            
+            if (!confirm(`Delete section "${selectedSection.name}"?`)) return;
+            
+            delete sections[selectedSection.name];
+            selectedSection = null;
+            document.getElementById('sectionForm').style.display = 'none';
+            renderSectionsList();
+            draw();
+        }
+        
+        function saveConfiguration() {
+            updateStatus('Saving configuration...');
+            
+            const sectionsToSave = Object.values(sections).map(section => ({
+                name: section.name,
+                verbose_name: section.verbose_name,
+                capacity: section.capacity,
+                polygon: section.polygon
+            }));
+            
+            fetch('/api/save-sections/', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ sections: sectionsToSave })
+            })
+            .then(response => response.json())
+            .then(data => {
+                if (data.error) {
+                    updateStatus('Error: ' + data.error, 'error');
+                    alert('Error saving: ' + data.error);
+                } else {
+                    updateStatus('Saved to sections.conf', 'success');
+                }
+            })
+            .catch(error => {
+                updateStatus('Error: ' + error, 'error');
+                alert('Error saving configuration: ' + error);
+            });
+        }
+        
+        function updateStatus(message, type = '') {
+            const statusBar = document.getElementById('statusBar');
+            statusBar.textContent = message;
+            statusBar.className = 'status-bar ' + type;
+        }
+    </script>
+</body>
+</html>

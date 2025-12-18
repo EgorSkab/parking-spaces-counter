@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+
+{% block title %}Parking Sections - Parking Management{% endblock %}
+
+{% block content %}
+<h2>Parking Sections</h2>
+
+{% if sections %}
+    <table>
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>Verbose Name</th>
+                <th>Capacity</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for section in sections %}
+            <tr>
+                <td><strong>{{ section.name }}</strong></td>
+                <td>{{ section.verbose_name|default:"—" }}</td>
+                <td>{{ section.capacity }}</td>
+                <td>
+                    <a href="{% url 'parking_section_edit' section.name %}" class="btn btn-primary">Edit</a>
+                    <form method="post" action="{% url 'parking_section_delete' section.name %}" style="display: inline;" onsubmit="return confirm('Are you sure you want to delete {{ section.name }}? This action cannot be undone.');">
+                        {% csrf_token %}
+                        <button type="submit" class="btn btn-danger">Delete</button>
+                    </form>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+{% else %}
+    <div class="empty-state">
+        <h3>No parking sections found</h3>
+        <p>Get started by creating your first parking section.</p>
+        <a href="{% url 'parking_section_create' %}" class="btn btn-primary" style="margin-top: 20px;">Create Parking Section</a>
+    </div>
+{% endif %}
+
+<div style="margin-top: 30px;">
+    <a href="{% url 'parking_section_create' %}" class="btn btn-primary">Add New Section</a>
+</div>
+{% endblock %}

@@ -1,0 +1,24 @@
+from django.conf import settings
+
+from parking_services.core.models import ParkingState
+from parking_services.core.vision.camera import CameraCluster
+
+from ultralytics import YOLO
+
+
+def update_parking_places() -> None:
+    """
+    Update parking places by processing camera images with YOLO model.
+    This function is called by the scheduler every 2 minutes.
+    """
+    all_cameras_config = settings.CAMERA_CONF
+
+    camera_cluster = CameraCluster(all_cameras_config)
+
+    model = YOLO(settings.YOLO_PATH)
+    results = model(camera_cluster.images, conf=0.3, save=False)
+
+    states = camera_cluster.get_parking_states_by_sectors(results)
+
+    ParkingState.objects.bulk_create(states)
+
