@@ -11,7 +11,9 @@ RUN apt-get update && apt-get install -y \
 COPY pyproject.toml ./
 
 # Install Python dependencies (including opencv for video capture)
-RUN pip install --no-cache-dir -e .[django] opencv-python-headless>=4.8.0
+RUN pip install --no-cache-dir -e .[django,orangepi] opencv-python-headless>=4.8.0
+
+RUN apt-get update && apt-get install ffmpeg libsm6 libxext6  -y
 
 # Copy application code
 COPY parking_services ./parking_services

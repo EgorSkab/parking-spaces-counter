@@ -6,6 +6,7 @@ from django.views.decorators.csrf import csrf_exempt
 from django.conf import settings
 import json
 import os
+from pathlib import Path
 from parking_services.core.models import ParkingSection
 
 # Try to import CameraCluster, but handle if cv2 is not available
@@ -15,6 +16,7 @@ def _check_camera_available():
         from parking_services.core.vision.camera import CameraCluster
         return True, CameraCluster
     except ImportError as e:
+        print("could not import CameraCluster:", e)
         return False, None
 
 # Check at module load time
@@ -150,8 +152,30 @@ def graphical_editor(request):
                 except ParkingSection.DoesNotExist:
                     pass
     
+    # Convert camera_conf to serializable format
+    serializable_camera_conf = {
+        'cameras': []
+    }
+    if 'cameras' in camera_conf:
+        for camera in camera_conf['cameras']:
+            camera_data = {
+                'connection': camera.get('connection', ''),
+                'sections': []
+            }
+            for section in camera.get('sections', []):
+                section_data = {
+                    'name': section.get('name', ''),
+                    'polygon': section.get('polygon', [])
+                }
+                # Handle case where section might be a ParkingSection object
+                if hasattr(section, 'name'):
+                    section_data['name'] = section.name
+                    section_data['polygon'] = section.polygon if hasattr(section, 'polygon') else []
+                camera_data['sections'].append(section_data)
+            serializable_camera_conf['cameras'].append(camera_data)
+
     return render(request, 'core/graphical_editor.html', {
-        'camera_conf': json.dumps(camera_conf),
+        'camera_conf': json.dumps(serializable_camera_conf),
         'sections': sections,
         'sections_data': json.dumps(sections_data)
     })
@@ -236,11 +260,9 @@ def save_sections_config(request):
 
 def get_sections_conf_path():
     """Get the path to sections.conf file."""
-    # Try BASE_DIR.parent first (project root), then BASE_DIR (for Docker)
-    conf_path = os.path.join(settings.BASE_DIR.parent, 'sections.conf')
-    if not os.path.exists(os.path.dirname(conf_path)):
-        conf_path = os.path.join(settings.BASE_DIR, 'sections.conf')
-    if not os.path.exists(os.path.dirname(conf_path)):
-        # Try /app/sections.conf for Docker
-        conf_path = '/app/sections.conf'
-    return conf_path
+    # In Docker environment, always use /app/sections.conf
+    if settings.BASE_DIR == Path('/app'):
+        return '/app/sections.conf'
+
+    # For development, use project root
+    return os.path.join(settings.BASE_DIR.parent, 'sections.conf')

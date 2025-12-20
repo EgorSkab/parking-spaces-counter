@@ -5,7 +5,7 @@ import cv2
 from django.utils import timezone
 from sympy import Point, Polygon
 from ultralytics import YOLO
-from PIL import Image, ImageDraw
+from PIL import Image
 
 from parking_services.core.models import ParkingSection, ParkingState
 
@@ -35,11 +35,75 @@ class Camera:
     @property
     def image(self) -> Image:
         cap = cv2.VideoCapture(self.connection)
+
         if cap.isOpened():
-            ret, frame = cap.read()
-            frame =  frame[:, :, ::-1]
-            self.frame_image = Image.fromarray(frame, "RGB")
-            return self.frame_image
+            # Try multiple times to get a valid frame (skip corrupted HEVC frames)
+            max_attempts = 10
+            for attempt in range(max_attempts):
+                ret, frame = cap.read()
+
+                if ret and frame is not None and frame.size > 0 and frame.shape[0] > 0 and frame.shape[1] > 0:
+                    # Additional validation: check if frame has reasonable content
+                    # Skip frames that are mostly gray/black (common with HEVC corruption)
+                    if self._is_frame_valid(frame):
+                        try:
+                            # Convert BGR to RGB
+                            frame = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                            # Create PIL Image
+                            self.frame_image = Image.fromarray(frame, "RGB")
+                            cap.release()
+                            return self.frame_image
+                        except Exception as e:
+                            print(f"Frame conversion error: {e}")
+                            continue
+                    else:
+                        print(f"Frame {attempt + 1} appears corrupted, trying next frame...")
+                        continue
+
+            cap.release()
+
+        # If camera fails or all frames are corrupted, create a test pattern image
+        print("Camera capture failed or all frames corrupted, creating test pattern")
+        self.frame_image = self._create_test_pattern()
+        return self.frame_image
+
+    def _is_frame_valid(self, frame):
+        """Check if frame appears to be valid (not corrupted)"""
+        try:
+            # Check basic properties
+            if len(frame.shape) != 3 or frame.shape[2] != 3:
+                return False
+
+            # Check dimensions are reasonable
+            h, w = frame.shape[:2]
+            if h < 100 or w < 100 or h > 5000 or w > 5000:
+                return False
+
+            # For now, be less strict - just check it's not completely uniform
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            min_val, max_val, _, _ = cv2.minMaxLoc(gray)
+
+            # If completely uniform (min == max), it's likely corrupted
+            if min_val == max_val:
+                return False
+
+            return True
+        except:
+            return False
+
+    def _create_test_pattern(self):
+        """Create a test pattern image when camera fails"""
+        # Create a simple gradient pattern
+        img = Image.new('RGB', (640, 480), color=(80, 80, 120))
+
+        # Add some simple pattern using pixel manipulation
+        pixels = img.load()
+        for x in range(640):
+            for y in range(480):
+                if (x // 50 + y // 50) % 2 == 0:
+                    pixels[x, y] = (120, 120, 160)
+
+        return img
 
 
 

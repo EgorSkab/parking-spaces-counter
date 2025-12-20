@@ -89,12 +89,14 @@
         }
         
         .canvas-container {
-            flex: 1;
             position: relative;
-            background: #000;
+            background: #1a1a1a;
             border-radius: 8px;
-            overflow: hidden;
+            overflow: auto; /* Allow scrolling if image is large */
             border: 2px solid #3a3a3a;
+            display: flex;
+            justify-content: center;
+            align-items: center;
         }
         
         #videoCanvas {
@@ -196,6 +198,42 @@
             padding: 6px 12px;
             font-size: 12px;
         }
+
+        .mode-btn.active {
+            background: #667eea;
+            color: white;
+        }
+
+        .canvas-container.edit-mode {
+            cursor: crosshair;
+        }
+
+        .canvas-container.add-mode {
+            cursor: crosshair;
+        }
+
+        .canvas-container.view-mode {
+            cursor: default;
+        }
+
+        .point-handle {
+            cursor: move;
+        }
+
+        .delete-point {
+            cursor: pointer;
+        }
+
+        .point-number {
+            position: absolute;
+            background: rgba(255, 255, 255, 0.8);
+            color: black;
+            font-size: 10px;
+            padding: 1px 3px;
+            border-radius: 50%;
+            pointer-events: none;
+            transform: translate(-50%, -100%);
+        }
         
         .status-bar {
             padding: 10px 15px;
@@ -229,6 +267,15 @@
             <div class="toolbar">
                 <button id="refreshVideo" class="btn btn-primary">Refresh Video</button>
                 <button id="newSection" class="btn btn-secondary">New Section</button>
+
+                <div class="mode-buttons" style="display: flex; gap: 10px; margin-left: 20px;">
+                    <span style="font-size: 12px; color: #aaa; align-self: center;">Polygon Tools:</span>
+                    <button id="modeView" class="btn btn-secondary btn-small mode-btn active" data-mode="view">View</button>
+                    <button id="modeEdit" class="btn btn-secondary btn-small mode-btn" data-mode="edit">Edit Points</button>
+                    <button id="modeAdd" class="btn btn-secondary btn-small mode-btn" data-mode="add">Add Points</button>
+                    <button id="clearPolygon" class="btn btn-danger btn-small" style="display: none;">Clear Polygon</button>
+                </div>
+
                 <div style="flex: 1;"></div>
                 <button id="saveConfig" class="btn btn-success">Save to sections.conf</button>
                 <div class="status-bar" id="statusBar">Ready</div>
@@ -280,6 +327,7 @@
         let imageScale = 1;
         let imageOffsetX = 0;
         let imageOffsetY = 0;
+        let editMode = 'view'; // 'view', 'edit', 'add'
         
         const colors = ['#667eea', '#f093fb', '#4facfe', '#43e97b', '#fa709a', '#fee140', '#30cfd0', '#ff6b6b'];
         let colorIndex = 0;
@@ -308,10 +356,19 @@
             document.getElementById('saveSection').addEventListener('click', saveSection);
             document.getElementById('cancelEdit').addEventListener('click', cancelEdit);
             document.getElementById('deleteSection').addEventListener('click', deleteSection);
+            document.getElementById('clearPolygon').addEventListener('click', clearPolygon);
+
+            // Mode switching
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                btn.addEventListener('click', function() {
+                    setEditMode(this.dataset.mode);
+                });
+            });
             
             canvas.addEventListener('mousedown', handleMouseDown);
             canvas.addEventListener('mousemove', handleMouseMove);
             canvas.addEventListener('mouseup', handleMouseUp);
+            canvas.addEventListener('click', handleClick);
             canvas.addEventListener('dblclick', handleDoubleClick);
             window.addEventListener('resize', resizeCanvas);
             
@@ -319,6 +376,27 @@
             loadVideoFrame();
             renderSectionsList();
         });
+
+        function setEditMode(mode) {
+            editMode = mode;
+
+            // Update button states
+            document.querySelectorAll('.mode-btn').forEach(btn => {
+                btn.classList.remove('active');
+            });
+            document.querySelector(`[data-mode="${mode}"]`).classList.add('active');
+
+            // Update canvas cursor and container class
+            const canvasContainer = document.querySelector('.canvas-container');
+            canvasContainer.className = 'canvas-container ' + mode + '-mode';
+
+            // Show/hide clear polygon button
+            const clearBtn = document.getElementById('clearPolygon');
+            clearBtn.style.display = (selectedSection && selectedSection.polygon.length > 0) ? 'inline-block' : 'none';
+
+            draw();
+            updateStatus(`Mode: ${mode.charAt(0).toUpperCase() + mode.slice(1)}`);
+        }
         
         function loadVideoFrame() {
             updateStatus('Loading video frame...');
@@ -332,10 +410,24 @@
                     
                     const img = new Image();
                     img.onload = function() {
+                        console.log('Image loaded successfully:', img.width, 'x', img.height);
                         currentImage = img;
                         resizeCanvas();
                         draw();
-                        updateStatus('Video frame loaded', 'success');
+                        updateStatus('Video frame loaded (' + img.width + 'x' + img.height + ')', 'success');
+                    };
+                    img.onerror = function() {
+                        updateStatus('Failed to load video frame', 'error');
+                        // Draw a placeholder
+                        if (!currentImage) {
+                            ctx.clearRect(0, 0, canvas.width, canvas.height);
+                            ctx.fillStyle = '#666';
+                            ctx.fillRect(0, 0, canvas.width, canvas.height);
+                            ctx.fillStyle = '#fff';
+                            ctx.font = '20px Arial';
+                            ctx.textAlign = 'center';
+                            ctx.fillText('Failed to load video frame', canvas.width / 2, canvas.height / 2);
+                        }
                     };
                     img.src = data.image;
                 })
@@ -346,99 +438,143 @@
         
         function resizeCanvas() {
             if (!currentImage) return;
-            
+
             const container = canvas.parentElement;
-            const maxWidth = container.clientWidth;
-            const maxHeight = container.clientHeight;
-            
-            let width = currentImage.width;
-            let height = currentImage.height;
-            
-            const scale = Math.min(maxWidth / width, maxHeight / height, 1);
-            width *= scale;
-            height *= scale;
-            
-            canvas.width = width;
-            canvas.height = height;
-            
+            const containerWidth = container.clientWidth;
+            const containerHeight = container.clientHeight;
+
+            // For debugging: try to display image at a reasonable size
+            // Limit maximum dimensions to prevent excessive scaling
+            const maxWidth = Math.min(containerWidth, 1280);
+            const maxHeight = Math.min(containerHeight, 720);
+
+            // Calculate scale to fit image within max dimensions
+            const scaleX = maxWidth / currentImage.width;
+            const scaleY = maxHeight / currentImage.height;
+            const scale = Math.min(scaleX, scaleY, 1);
+
+            const displayWidth = currentImage.width * scale;
+            const displayHeight = currentImage.height * scale;
+
+            // Set canvas to display size
+            canvas.width = displayWidth;
+            canvas.height = displayHeight;
+
             imageScale = scale;
-            imageOffsetX = (canvas.width - width) / 2;
-            imageOffsetY = (canvas.height - height) / 2;
-            
+            imageOffsetX = 0; // No offset needed since canvas matches image size
+            imageOffsetY = 0;
+
+            console.log('Canvas resized to:', canvas.width, 'x', canvas.height);
+
             if (currentImage) {
                 draw();
             }
         }
         
         function draw() {
-            if (!currentImage) return;
-            
+            if (!currentImage) {
+                console.log('Draw called but no currentImage');
+                return;
+            }
+
+            console.log('Drawing image:', currentImage.width, 'x', currentImage.height, 'at scale:', imageScale);
+
+            // Clear canvas
             ctx.clearRect(0, 0, canvas.width, canvas.height);
-            
-            // Draw image
-            ctx.drawImage(currentImage, imageOffsetX, imageOffsetY, 
+
+            // Draw image (should fill entire canvas now)
+            ctx.drawImage(currentImage, imageOffsetX, imageOffsetY,
                          currentImage.width * imageScale, currentImage.height * imageScale);
             
-            // Draw polygons
+            // Draw polygons and points
             Object.values(sections).forEach(section => {
-                if (section.polygon.length < 3) return;
-                
-                ctx.strokeStyle = section.color;
-                ctx.fillStyle = section.color + '40';
-                ctx.lineWidth = 2;
-                
-                ctx.beginPath();
-                section.polygon.forEach((point, index) => {
-                    const x = imageOffsetX + point[0] * imageScale;
-                    const y = imageOffsetY + point[1] * imageScale;
-                    
-                    if (index === 0) {
-                        ctx.moveTo(x, y);
-                    } else {
-                        ctx.lineTo(x, y);
-                    }
-                });
-                ctx.closePath();
-                ctx.fill();
-                ctx.stroke();
-                
-                // Draw points
-                section.polygon.forEach((point, index) => {
-                    const x = imageOffsetX + point[0] * imageScale;
-                    const y = imageOffsetY + point[1] * imageScale;
-                    
-                    ctx.fillStyle = (section === selectedSection) ? '#ff0000' : section.color;
-                    ctx.beginPath();
-                    ctx.arc(x, y, 6, 0, Math.PI * 2);
-                    ctx.fill();
-                    ctx.strokeStyle = 'white';
+                const isSelected = section === selectedSection;
+                const hasEnoughPoints = section.polygon.length >= 3;
+
+                // Draw polygon fill and outline only if 3+ points
+                if (hasEnoughPoints) {
+                    ctx.strokeStyle = section.color;
+                    ctx.fillStyle = section.color + '40';
                     ctx.lineWidth = 2;
+
+                    ctx.beginPath();
+                    section.polygon.forEach((point, index) => {
+                        const x = point[0] * imageScale;
+                        const y = point[1] * imageScale;
+
+                        if (index === 0) {
+                            ctx.moveTo(x, y);
+                        } else {
+                            ctx.lineTo(x, y);
+                        }
+                    });
+                    ctx.closePath();
+                    ctx.fill();
                     ctx.stroke();
-                });
+                }
+
+                // Always draw points for selected sections, or for all sections if in view mode
+                const shouldDrawPoints = isSelected || editMode === 'view';
+                if (shouldDrawPoints && section.polygon.length > 0) {
+                    section.polygon.forEach((point, index) => {
+                        const x = point[0] * imageScale;
+                        const y = point[1] * imageScale;
+
+                        const pointRadius = isSelected ? 8 : 6;
+
+                        ctx.fillStyle = isSelected ? '#ff0000' : section.color;
+                        ctx.beginPath();
+                        ctx.arc(x, y, pointRadius, 0, Math.PI * 2);
+                        ctx.fill();
+                        ctx.strokeStyle = 'white';
+                        ctx.lineWidth = 2;
+                        ctx.stroke();
+
+                        // Draw point number for selected section
+                        if (isSelected && (editMode === 'edit' || editMode === 'add')) {
+                            ctx.fillStyle = 'white';
+                            ctx.font = '12px Arial';
+                            ctx.textAlign = 'center';
+                            ctx.fillText((index + 1).toString(), x, y - 12);
+                        }
+                    });
+                }
             });
         }
         
         function getCanvasPoint(event) {
-            const rect = canvas.getBoundingClientRect();
-            const x = event.clientX - rect.left;
-            const y = event.clientY - rect.top;
-            
-            const imgX = (x - imageOffsetX) / imageScale;
-            const imgY = (y - imageOffsetY) / imageScale;
-            
-            return { canvasX: x, canvasY: y, imgX: imgX, imgY: imgY };
+            // Try multiple methods to get accurate canvas coordinates
+            let canvasX, canvasY;
+
+            // Method 1: offsetX/offsetY (relative to target element)
+            if (event.offsetX !== undefined && event.offsetY !== undefined) {
+                canvasX = event.offsetX;
+                canvasY = event.offsetY;
+            } else {
+                // Method 2: getBoundingClientRect (fallback)
+                const rect = canvas.getBoundingClientRect();
+                canvasX = event.clientX - rect.left;
+                canvasY = event.clientY - rect.top;
+            }
+
+            // Convert canvas coordinates to image coordinates
+            const imgX = canvasX / imageScale;
+            const imgY = canvasY / imageScale;
+
+            return { canvasX: canvasX, canvasY: canvasY, imgX: imgX, imgY: imgY };
         }
         
-        function findPointAt(x, y, threshold = 10) {
+        function findPointAt(x, y, threshold = 15) {
             if (!selectedSection || !selectedSection.polygon) return null;
-            
+
             for (let i = 0; i < selectedSection.polygon.length; i++) {
                 const point = selectedSection.polygon[i];
-                const px = imageOffsetX + point[0] * imageScale;
-                const py = imageOffsetY + point[1] * imageScale;
-                
+                const px = point[0] * imageScale;
+                const py = point[1] * imageScale;
+
                 const dist = Math.sqrt((x - px) ** 2 + (y - py) ** 2);
                 if (dist < threshold) {
+                    console.log('🎯 Found point', i, 'at', px, py, 'mouse at', x, y, 'distance:', dist.toFixed(1));
                     return i;
                 }
             }
@@ -447,25 +583,29 @@
         
         function handleMouseDown(event) {
             const point = getCanvasPoint(event);
-            
-            if (selectedSection) {
+
+            if (selectedSection && editMode === 'edit') {
                 const pointIndex = findPointAt(point.canvasX, point.canvasY);
+                console.log('Mouse down in edit mode:', point.canvasX, point.canvasY, '-> point index:', pointIndex);
                 if (pointIndex !== null) {
                     draggedPoint = { section: selectedSection, index: pointIndex };
                     canvas.style.cursor = 'move';
+                    console.log('Started dragging point', pointIndex);
                     return;
                 }
             }
-            
-            const clickedSection = findSectionAt(point.canvasX, point.canvasY);
-            if (clickedSection) {
-                selectSection(clickedSection);
+
+            if (editMode === 'view') {
+                const clickedSection = findSectionAt(point.canvasX, point.canvasY);
+                if (clickedSection) {
+                    selectSection(clickedSection);
+                }
             }
         }
         
         function handleMouseMove(event) {
             const point = getCanvasPoint(event);
-            
+
             if (draggedPoint) {
                 draggedPoint.section.polygon[draggedPoint.index] = [
                     Math.round(point.imgX),
@@ -474,39 +614,65 @@
                 draw();
                 return;
             }
-            
-            if (selectedSection) {
+
+            // Update cursor based on mode and what's under the mouse
+            if (editMode === 'view') {
+                const section = findSectionAt(point.canvasX, point.canvasY);
+                canvas.style.cursor = section ? 'pointer' : 'default';
+            } else if (editMode === 'edit' && selectedSection) {
                 const pointIndex = findPointAt(point.canvasX, point.canvasY);
                 canvas.style.cursor = pointIndex !== null ? 'move' : 'crosshair';
-            }
-        }
-        
-        function handleMouseUp(event) {
-            if (draggedPoint) {
-                draggedPoint = null;
+            } else if (editMode === 'add' && selectedSection) {
                 canvas.style.cursor = 'crosshair';
+            } else {
+                canvas.style.cursor = 'default';
             }
         }
         
-        function handleDoubleClick(event) {
-            if (!selectedSection) return;
-            
+        function handleClick(event) {
+            if (!selectedSection || editMode !== 'add') return;
+
             const point = getCanvasPoint(event);
-            
-            // Check if double-clicking on a point (delete it)
-            const pointIndex = findPointAt(point.canvasX, point.canvasY);
-            if (pointIndex !== null && selectedSection.polygon.length > 3) {
-                selectedSection.polygon.splice(pointIndex, 1);
-                draw();
-                return;
-            }
-            
-            // Add new point
+
+            // Add new point to the polygon
             selectedSection.polygon.push([
                 Math.round(point.imgX),
                 Math.round(point.imgY)
             ]);
             draw();
+            updateStatus(`Added point ${selectedSection.polygon.length} to ${selectedSection.name}`);
+        }
+
+        function handleMouseUp(event) {
+            if (draggedPoint) {
+                draggedPoint = null;
+                canvas.style.cursor = editMode === 'edit' ? 'crosshair' : 'default';
+            }
+        }
+        
+        function handleDoubleClick(event) {
+            if (!selectedSection) return;
+
+            const point = getCanvasPoint(event);
+            console.log('Double click at:', point.canvasX, point.canvasY, '-> img:', point.imgX, point.imgY);
+
+            if (editMode === 'edit') {
+                // Check if double-clicking on a point (delete it)
+                const pointIndex = findPointAt(point.canvasX, point.canvasY);
+                if (pointIndex !== null && selectedSection.polygon.length > 3) {
+                    selectedSection.polygon.splice(pointIndex, 1);
+                    draw();
+                    updateStatus(`Deleted point ${pointIndex + 1} from ${selectedSection.name}`);
+                    return;
+                }
+            } else if (editMode === 'add') {
+                // Add new point
+                const newPoint = [Math.round(point.imgX), Math.round(point.imgY)];
+                console.log('Adding point at:', newPoint);
+                selectedSection.polygon.push(newPoint);
+                draw();
+                updateStatus(`Added point ${selectedSection.polygon.length} to ${selectedSection.name}`);
+            }
         }
         
         function findSectionAt(x, y) {
@@ -515,10 +681,10 @@
                 
                 let inside = false;
                 for (let i = 0, j = section.polygon.length - 1; i < section.polygon.length; j = i++) {
-                    const xi = imageOffsetX + section.polygon[i][0] * imageScale;
-                    const yi = imageOffsetY + section.polygon[i][1] * imageScale;
-                    const xj = imageOffsetX + section.polygon[j][0] * imageScale;
-                    const yj = imageOffsetY + section.polygon[j][1] * imageScale;
+                    const xi = section.polygon[i][0] * imageScale;
+                    const yi = section.polygon[i][1] * imageScale;
+                    const xj = section.polygon[j][0] * imageScale;
+                    const yj = section.polygon[j][1] * imageScale;
                     
                     const intersect = ((yi > y) !== (yj > y)) && 
                         (x < (xj - xi) * (y - yi) / (yj - yi) + xi);
@@ -534,6 +700,16 @@
             selectedSection = section;
             renderSectionsList();
             showSectionForm(section);
+
+            // Show/hide clear polygon button based on section and polygon
+            const clearBtn = document.getElementById('clearPolygon');
+            clearBtn.style.display = (selectedSection && selectedSection.polygon.length > 0) ? 'inline-block' : 'none';
+
+            // Switch to edit mode when selecting a section
+            if (editMode === 'view') {
+                setEditMode('edit');
+            }
+
             draw();
         }
         
@@ -544,12 +720,16 @@
             Object.values(sections).forEach(section => {
                 const div = document.createElement('div');
                 div.className = 'section-item' + (section === selectedSection ? ' active' : '');
+                const pointsText = section.polygon.length < 3 && section.polygon.length > 0
+                    ? `<span style="color: #ff6b6b;">${section.polygon.length} (incomplete)</span>`
+                    : section.polygon.length;
+
                 div.innerHTML = `
                     <h4><span class="color-indicator" style="background: ${section.color}"></span>${section.verbose_name || section.name}</h4>
                     <div class="info">
                         ID: ${section.name}<br>
                         Capacity: ${section.capacity}<br>
-                        Points: ${section.polygon.length}
+                        Points: ${pointsText}
                     </div>
                 `;
                 div.addEventListener('click', () => selectSection(section));
@@ -607,19 +787,43 @@
         
         function deleteSection() {
             if (!selectedSection) return;
-            
+
             if (!confirm(`Delete section "${selectedSection.name}"?`)) return;
-            
+
             delete sections[selectedSection.name];
             selectedSection = null;
             document.getElementById('sectionForm').style.display = 'none';
+            document.getElementById('clearPolygon').style.display = 'none';
             renderSectionsList();
             draw();
         }
+
+        function clearPolygon() {
+            if (!selectedSection) return;
+
+            if (!confirm(`Clear all points from section "${selectedSection.name}"?`)) return;
+
+            selectedSection.polygon = [];
+            document.getElementById('clearPolygon').style.display = 'none';
+            draw();
+            updateStatus(`Cleared polygon for ${selectedSection.name}`);
+        }
         
         function saveConfiguration() {
+            // Validate that all polygons have at least 3 points
+            const invalidSections = Object.values(sections).filter(section =>
+                section.polygon.length > 0 && section.polygon.length < 3
+            );
+
+            if (invalidSections.length > 0) {
+                const sectionNames = invalidSections.map(s => s.name).join(', ');
+                updateStatus(`Cannot save: ${sectionNames} must have at least 3 points`, 'error');
+                alert(`Cannot save configuration. The following sections have incomplete polygons (less than 3 points):\n${sectionNames}\n\nPlease add more points or clear the polygons.`);
+                return;
+            }
+
             updateStatus('Saving configuration...');
-            
+
             const sectionsToSave = Object.values(sections).map(section => ({
                 name: section.name,
                 verbose_name: section.verbose_name,
