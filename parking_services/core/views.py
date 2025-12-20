@@ -126,7 +126,7 @@ def graphical_editor(request):
     # Load existing sections.conf if it exists
     sections_conf_path = get_sections_conf_path()
     sections_data = []
-    
+
     if os.path.exists(sections_conf_path):
         try:
             with open(sections_conf_path, 'r') as f:
@@ -134,8 +134,20 @@ def graphical_editor(request):
                 sections_data = saved_config.get('sections', [])
         except:
             pass
-    
-    # Merge with camera config if sections.conf doesn't exist
+
+    # Create initial sections.conf if it doesn't exist or is empty
+    if not sections_data:
+        try:
+            from parking_services.core.tasks import _create_initial_sections_conf
+            _create_initial_sections_conf(sections_conf_path)
+            # Reload the created config
+            with open(sections_conf_path, 'r') as f:
+                saved_config = json.load(f)
+                sections_data = saved_config.get('sections', [])
+        except Exception as e:
+            print(f"Could not create initial sections.conf: {e}")
+
+    # Merge with camera config if sections.conf still doesn't have data
     if not sections_data:
         for camera in camera_conf.get('cameras', []):
             for section_config in camera.get('sections', []):
