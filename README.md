@@ -62,7 +62,7 @@ The application runs in 3 Docker containers:
 ### 1. Clone and Setup
 
 ```bash
-git clone <repository-url>
+git clone github.com/EgorSkab/parking-spaces-counter
 cd parking-spaces-counter
 ```
 
