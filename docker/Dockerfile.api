@@ -17,6 +17,7 @@ RUN apt-get update && apt-get install ffmpeg libsm6 libxext6  -y
 
 # Copy application code
 COPY parking_services ./parking_services
+COPY templates ./templates
 COPY manage.py .
 
 # Set Python path

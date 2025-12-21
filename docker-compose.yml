@@ -71,8 +71,7 @@ services:
       - DATABASE_URL=postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
       - DJANGO_SETTINGS_MODULE=parking_services.settings_api
     volumes:
-      - ./parking_services:/app/parking_services
-      - ./templates:/app/templates
+      - ./:/app
     command: python /app/manage.py runserver 0.0.0.0:80
 
 volumes:

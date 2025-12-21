@@ -7,3 +7,6 @@ import os
 # Override ROOT_URLCONF for API service
 ROOT_URLCONF = 'parking_services.urls_api'
 
+# Enable debug mode for development
+DEBUG = True
+
